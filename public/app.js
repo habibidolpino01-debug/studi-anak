@@ -46,6 +46,8 @@ const state = {
   level: store.get('level', 'sedang'),
   sound: store.get('suara', true),
   sfx: store.get('sfx', true),
+  music: store.get('musik', true),
+  song: store.get('lagu', 'ceria'),
   voiceStyle: store.get('gayaSuara', 'unyil'),
   voiceName: store.get('namaSuara', ''),
   stars: store.get('bintang', 0),
@@ -300,6 +302,179 @@ const sfx = {
   micOff: () => playNotes([[580, 0.08, 390]], 'sine', 0.09),
 };
 
+/* ---------- Musik latar ceria anak-anak (Web Audio marimba + bass, gratis & offline) ---------- */
+const NOTE_HZ = {
+  C3: 130.8, D3: 146.8, E3: 164.8, F3: 174.6, G3: 196.0, A3: 220.0, B3: 246.9,
+  C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2, G4: 392.0, A4: 440.0, B4: 493.9,
+  C5: 523.3, D5: 587.3, E5: 659.3, F5: 698.5, G5: 784.0, A5: 880.0, B5: 987.8, C6: 1046.5,
+};
+
+const SONGS = {
+  ceria: {
+    label: '🎵 Ceria Pagi',
+    stepMs: 240,
+    melody: [
+      'C5', 'E5', 'G5', 'E5', 'A5', 'G5', 'E5', '',
+      'F5', 'A5', 'G5', 'E5', 'D5', 'E5', 'D5', '',
+      'C5', 'E5', 'G5', 'C6', 'A5', 'G5', 'E5', 'G5',
+      'F5', 'E5', 'D5', 'G5', 'C5', '', 'C5', '',
+    ],
+    bass: [
+      'C3', '', 'G3', '', 'C3', '', 'G3', '',
+      'F3', '', 'C4', '', 'G3', '', 'D3', '',
+      'C3', '', 'G3', '', 'F3', '', 'C4', '',
+      'F3', '', 'G3', '', 'C3', '', 'G3', '',
+    ],
+  },
+  bintang: {
+    label: '⭐ Bintang Riang',
+    stepMs: 270,
+    melody: [
+      'G4', 'C5', 'E5', 'G5', 'E5', 'C5', 'D5', '',
+      'A4', 'D5', 'F5', 'A5', 'G5', 'F5', 'E5', '',
+      'E5', 'G5', 'C6', 'B5', 'A5', 'G5', 'F5', 'E5',
+      'D5', 'F5', 'E5', 'D5', 'C5', '', '', '',
+    ],
+    bass: [
+      'C3', '', 'E3', '', 'G3', '', 'G3', '',
+      'F3', '', 'A3', '', 'C4', '', 'C3', '',
+      'C3', '', 'E3', '', 'F3', '', 'A3', '',
+      'G3', '', 'G3', '', 'C3', '', 'G3', '',
+    ],
+  },
+  lompat: {
+    label: '🎈 Lompat Gembira',
+    stepMs: 215,
+    melody: [
+      'E5', 'G5', 'G5', 'A5', 'G5', 'E5', 'C5', 'D5',
+      'E5', 'E5', 'D5', 'C5', 'D5', '', 'G4', '',
+      'E5', 'G5', 'G5', 'A5', 'C6', 'A5', 'G5', 'E5',
+      'D5', 'F5', 'E5', 'D5', 'C5', '', 'C5', '',
+    ],
+    bass: [
+      'C3', 'G3', 'C3', 'G3', 'C3', 'G3', 'C3', 'G3',
+      'F3', 'C4', 'F3', 'C4', 'G3', 'D3', 'G3', '',
+      'C3', 'G3', 'C3', 'G3', 'F3', 'C4', 'E3', 'C4',
+      'F3', 'C4', 'G3', 'D3', 'C3', '', 'C3', '',
+    ],
+  },
+};
+if (!SONGS[state.song]) state.song = 'ceria';
+
+const bgm = (() => {
+  let timer = null;
+  let step = 0;
+  let gainNode = null;
+  let ducked = false;
+  let micPaused = false;
+  let hidden = false;
+
+  const targetVol = () => {
+    if (!state.music || !state.sound || micPaused || hidden) return 0;
+    return ducked ? 0.025 : 0.11;
+  };
+
+  function ensureAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    if (!audioCtx) audioCtx = new AC();
+    if (!gainNode) {
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = targetVol();
+      gainNode.connect(audioCtx.destination);
+    }
+    return true;
+  }
+
+  function applyGain() {
+    if (!gainNode || !audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      gainNode.gain.cancelScheduledValues(now);
+      gainNode.gain.setTargetAtTime(targetVol(), now, 0.08);
+    } catch { /* abaikan */ }
+  }
+
+  function pluck(freq, dur, isBass) {
+    if (!audioCtx || !gainNode || targetVol() <= 0.001) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const env = audioCtx.createGain();
+    osc.type = isBass ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    const peak = isBass ? 0.55 : 0.7;
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(peak, now + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(env);
+    env.connect(gainNode);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  function tick() {
+    if (!state.music || !state.sound || micPaused || hidden) return;
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const s = SONGS[state.song] || SONGS.ceria;
+    const m = s.melody[step % s.melody.length];
+    const b = s.bass[step % s.bass.length];
+    if (m && NOTE_HZ[m]) pluck(NOTE_HZ[m], s.stepMs / 1000 * 0.9, false);
+    if (b && NOTE_HZ[b]) pluck(NOTE_HZ[b], s.stepMs / 1000 * 1.4, true);
+    step++;
+  }
+
+  function updateBtn() {
+    const btn = $('#btnMusic');
+    if (!btn) return;
+    const on = state.music && state.sound;
+    btn.textContent = on ? '🎵' : '🔇';
+    btn.classList.toggle('on', on);
+    btn.classList.toggle('playing', on && !!timer && !micPaused && !hidden);
+    btn.title = on ? 'Matikan musik latar' : 'Nyalakan musik ceria anak';
+  }
+
+  function start() {
+    if (!state.music || !state.sound || !ensureAudio()) { updateBtn(); return; }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    applyGain();
+    if (timer) clearInterval(timer);
+    const s = SONGS[state.song] || SONGS.ceria;
+    timer = setInterval(tick, s.stepMs);
+    updateBtn();
+  }
+
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    applyGain();
+    updateBtn();
+  }
+
+  return {
+    start,
+    stop,
+    restart() { step = 0; if (state.music && state.sound) start(); else stop(); },
+    toggle() {
+      state.music = !state.music;
+      store.set('musik', state.music);
+      if (state.music) { start(); toast('🎵 Musik ceria dinyalakan!'); }
+      else { stop(); toast('🔇 Musik latar dimatikan.'); }
+    },
+    setDuck(on) { ducked = !!on; applyGain(); },
+    setMicPause(on) { micPaused = !!on; applyGain(); updateBtn(); },
+    setHidden(on) { hidden = !!on; applyGain(); updateBtn(); },
+    unlock() {
+      if (state.music && state.sound) {
+        ensureAudio();
+        if (audioCtx?.state === 'suspended') audioCtx.resume().catch(() => {});
+        if (!timer) start();
+      }
+      updateBtn();
+    },
+    updateBtn,
+  };
+})();
+document.addEventListener('visibilitychange', () => bgm.setHidden(document.hidden));
+
 /* ---------- Suara (Text-to-Speech bawaan browser, gratis) ---------- */
 const canSpeak = 'speechSynthesis' in window;
 let idVoice = null;
@@ -345,10 +520,18 @@ function speak(text, { rate = 0.85, onend, style, voiceName, force = false } = {
   const fin = () => {
     if (done) return;
     done = true;
-    if (seq === speakSeq) document.body.classList.remove('is-speaking');
+    if (seq === speakSeq) {
+      document.body.classList.remove('is-speaking');
+      bgm.setDuck(false);
+    }
     if (onend) onend();
   };
-  u.onstart = () => { if (seq === speakSeq) document.body.classList.add('is-speaking'); };
+  u.onstart = () => {
+    if (seq === speakSeq) {
+      document.body.classList.add('is-speaking');
+      bgm.setDuck(true);
+    }
+  };
   u.onend = fin;
   u.onerror = fin;
   speechSynthesis.speak(u);
@@ -359,6 +542,7 @@ function stopReading() {
   readToken++;
   speakSeq++;
   document.body.classList.remove('is-speaking');
+  bgm.setDuck(false);
   if (canSpeak) speechSynthesis.cancel();
   $$('.sentence.reading').forEach((x) => x.classList.remove('reading'));
 }
@@ -1103,6 +1287,7 @@ function renderSettings(box, first) {
   let level = state.level;
   let vStyle = state.voiceStyle;
   let vName = state.voiceName;
+  let songKey = state.song;
   const name = h('input', { class: 'input', maxlength: '20', placeholder: 'Nama panggilan anak', value: state.name });
   const levelBtns = Object.entries(LEVELS).map(([k, v]) => h('button', {
     class: 'level-btn' + (k === level ? ' active' : ''),
@@ -1112,9 +1297,20 @@ function renderSettings(box, first) {
     },
   }, h('span', { class: 'lv-emoji' }, v.emoji), h('b', {}, v.label), h('small', {}, v.desc)));
   const sound = h('input', { type: 'checkbox', checked: state.sound });
+  const musicCheck = h('input', { type: 'checkbox', checked: state.music });
   const sfxCheck = h('input', { type: 'checkbox', checked: state.sfx });
   const autoMic = h('input', { type: 'checkbox', checked: state.autoMic });
   const unlockAll = h('input', { type: 'checkbox', checked: state.unlockAll });
+
+  const songSelect = h('select', {
+    class: 'input',
+    onchange: (e) => {
+      songKey = e.target.value;
+      state.song = songKey;
+      if (musicCheck.checked && sound.checked) bgm.restart();
+    },
+  }, ...Object.entries(SONGS).map(([k, v]) => h('option', { value: k }, v.label)));
+  songSelect.value = songKey;
 
   const voiceWrap = h('label', { class: 'field hidden' });
   const voiceSelect = h('select', { class: 'input', onchange: (e) => { vName = e.target.value; } });
@@ -1154,17 +1350,22 @@ function renderSettings(box, first) {
   function save() {
     state.name = name.value.trim().slice(0, 20);
     state.sound = sound.checked;
+    state.music = musicCheck.checked;
+    state.song = songKey;
     state.sfx = sfxCheck.checked;
     state.voiceStyle = vStyle;
     state.voiceName = vName;
     state.autoMic = autoMic.checked;
     state.unlockAll = unlockAll.checked;
+    store.set('musik', state.music);
+    store.set('lagu', state.song);
     store.set('sfx', state.sfx);
     store.set('gayaSuara', state.voiceStyle);
     store.set('namaSuara', state.voiceName);
     store.set('autoMic', state.autoMic);
     store.set('bukaSemua', state.unlockAll);
     pickVoice();
+    bgm.restart();
     const changed = level !== state.level;
     state.level = level;
     store.set('nama', state.name);
@@ -1189,6 +1390,8 @@ function renderSettings(box, first) {
     h('div', { class: 'row' },
       h('button', { class: 'btn small', onclick: testVoice }, '🔊 Tes Suara Unyil')),
     h('label', { class: 'field check' }, sound, h('span', {}, '🔊 Suara pembaca (teks dibacakan)')),
+    h('label', { class: 'field check' }, musicCheck, h('span', {}, '🎶 Musik latar ceria anak-anak')),
+    h('label', { class: 'field' }, h('span', {}, '🎼 Pilih lagu latar'), songSelect),
     h('label', { class: 'field check' }, sfxCheck, h('span', {}, '🎵 Efek suara kartun (ding, boing, hore)')),
     h('label', { class: 'field check' }, autoMic, h('span', {}, '🎤 Mikrofon otomatis menyala setelah Unyil selesai bicara')),
     first ? null : h('label', { class: 'field check' }, unlockAll, h('span', {}, '🔓 Buka semua tahap huruf (tanpa harus berurutan)')),
@@ -1237,7 +1440,13 @@ function init() {
   $$('.tab').forEach((t) => t.addEventListener('click', () => { stopReading(); showPanel(t.closest('.screen'), t.dataset.tab); }));
   $('#btnBack').addEventListener('click', goBack);
   $('#btnHome').addEventListener('click', () => go('home'));
+  $('#btnMusic').addEventListener('click', () => bgm.toggle());
   $('#btnSettings').addEventListener('click', () => openSettings(false));
+  // Browser HP mewajibkan sentuhan pertama sebelum musik bisa mulai
+  const unlockOnce = () => { bgm.unlock(); };
+  document.addEventListener('pointerdown', unlockOnce, { once: true });
+  document.addEventListener('keydown', unlockOnce, { once: true });
+  bgm.updateBtn();
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && store.get('setup', false)) closeModal(); });
   try { history.replaceState({ screen: 'home' }, ''); } catch { /* abaikan */ }
   window.addEventListener('popstate', (e) => {

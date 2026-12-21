@@ -56,6 +56,8 @@ code { background: #f3efff; padding: 1px 6px; border-radius: 6px; font-size: .9e
   transition: transform .1s;
 }
 .icon-btn:active { transform: scale(.92); }
+.music-btn.on { background: #fff0b8; box-shadow: 0 3px 0 #ffd23f; }
+.music-btn.playing { animation: bob 1.8s ease-in-out infinite; }
 .stars { background: #fff4c2; border-radius: 999px; padding: 6px 16px; font-weight: 800; font-size: 20px; }
 .stars.pop { animation: pop .6s; }
 
@@ -314,6 +316,7 @@ main { max-width: 920px; margin: 0 auto; padding: 16px 16px 140px; }
 .target-kalimat { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 48px; font-weight: 800; color: var(--c); }
 .kw { border-radius: 12px; padding: 0 6px; }
 .heard { text-align: center; color: var(--muted); font-size: 18px; min-height: 28px; margin-top: 10px; }
+.heard.active { color: var(--green-d); font-weight: 700; }
 
 .mic-btn {
   display: inline-flex; align-items: center; gap: 10px;
@@ -376,12 +379,13 @@ main { max-width: 920px; margin: 0 auto; padding: 16px 16px 140px; }
 
 @media (max-width: 520px) {
   body { font-size: 17px; }
-  .topbar { gap: 8px; padding: 8px 12px; }
-  .brand { font-size: 20px; }
-  .back-btn { height: 42px; padding: 0 12px; font-size: 16px; }
-  .icon-btn { width: 42px; height: 42px; font-size: 20px; }
-  .stars { padding: 4px 12px; font-size: 17px; }
-  .in-lesson .brand { visibility: hidden; }
+  .topbar { gap: 6px; padding: 8px 10px; }
+  .brand { font-size: 19px; }
+  .back-btn { height: 40px; padding: 0 10px; font-size: 15px; }
+  .icon-btn { width: 40px; height: 40px; font-size: 19px; }
+  .stars { padding: 4px 10px; font-size: 16px; }
+  .in-lesson .brand { display: none; }
+  .in-lesson .stars { margin-left: auto; }
   .hello h1 { font-size: 30px; }
   .mascot { font-size: 64px; }
   .unyil { width: 84px; height: 84px; }

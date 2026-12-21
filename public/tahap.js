@@ -20,11 +20,26 @@ const STAGES = [
   ...'bcdfghjklmnpqrstvwxyz'.split('').map((c) => ({ huruf: c.toUpperCase(), suku: VOWELS.map((v) => c + v) })),
 ].map((s, i) => ({ ...s, color: STAGE_COLORS[i % STAGE_COLORS.length], icon: STAGE_ICONS[s.huruf] || '' }));
 
-/* Pengenal suara kadang menulis bunyi suku kata sebagai nama huruf (misal "ka" → "K"). */
+/* Pengenal suara kadang menulis bunyi suku kata sebagai nama huruf (misal "ka" → "K"),
+   atau melengkapi vokal/suku kata terbuka menjadi kata pendek ("a" → "ah", "ka" → "kak"). */
 const LETTER_NAMES = {
   a: ['a'], b: ['be'], c: ['ce'], d: ['de'], e: ['e'], f: ['ef', 'fe'], g: ['ge'], h: ['ha'], i: ['i'],
   j: ['je'], k: ['ka'], l: ['el'], m: ['em'], n: ['en'], o: ['o'], p: ['pe'], q: ['ki', 'qi'], r: ['er'],
   s: ['es'], t: ['te'], u: ['u'], v: ['fe', 've'], w: ['we'], x: ['eks', 'xe'], y: ['ye'], z: ['zet', 'ze'],
+};
+const VOWEL_ALIASES = {
+  a: ['a', 'ah', 'ha', 'ak'],
+  i: ['i', 'ih', 'hi', 'yi', 'iya', 'ini'],
+  u: ['u', 'uh', 'hu', 'wu'],
+  e: ['e', 'eh', 'he', 'ey'],
+  o: ['o', 'oh', 'ho', 'ok'],
+};
+const SYL_EXTRA = {
+  ba: ['mba', 'mbak'],
+  bu: ['ibu'],
+  ci: ['cie'],
+  ga: ['nggak', 'engga'],
+  ya: ['iya'],
 };
 const NUM_WORDS = { 0: 'nol', 1: 'satu', 2: 'dua', 3: 'tiga', 4: 'empat', 5: 'lima', 6: 'enam', 7: 'tujuh', 8: 'delapan', 9: 'sembilan', 10: 'sepuluh' };
 
@@ -123,23 +138,29 @@ function lev(a, b) {
 function judge(item, alts) {
   const target = normText(item.text);
   const T = target.replace(/ /g, '');
+  const Tsq = T.replace(/(.)\1+/g, '$1');
   for (const alt of alts) {
     const n = normText(alt);
     if (!n) continue;
     const flat = n.replace(/ /g, '');
+    const flatSq = flat.replace(/(.)\1+/g, '$1');
     const tokens = n.split(' ');
-    if (flat === T) return true;
+    if (flat === T || flatSq === Tsq) return true;
     if (item.type === 'suku') {
       if (tokens.some((t) => {
         const sq = t.replace(/(.)\1+/g, '$1');
-        return t === target || sq === target || t === target + 'h' || sq === target + 'h'
-          || (t.length === 1 && LETTER_NAMES[t]?.includes(target));
+        return t === target || sq === target
+          || t === target + 'h' || sq === target + 'h'
+          || t === target + 'k' || sq === target + 'k'
+          || (t.length === 1 && LETTER_NAMES[t]?.includes(target))
+          || VOWEL_ALIASES[target]?.includes(t) || VOWEL_ALIASES[target]?.includes(sq)
+          || SYL_EXTRA[target]?.includes(t) || SYL_EXTRA[target]?.includes(sq);
       })) return true;
       if (flat === target + target) return true;
     } else if (item.type === 'kata') {
       if (tokens.includes(target)) return true;
-      if (T.length >= 6 && lev(flat, T) <= 1) return true;
-    } else if (lev(flat, T) <= Math.max(1, Math.floor(T.length * 0.12))) {
+      if (T.length >= 5 && lev(flat, T) <= 1) return true;
+    } else if (lev(flat, T) <= Math.max(1, Math.floor(T.length * 0.14))) {
       return true;
     }
   }
@@ -277,12 +298,18 @@ screenHooks.tahap = renderPath;
    ============================================================= */
 let L = null;          // sesi yang sedang berjalan
 let recog = null;      // pengenal suara aktif
+let recogStartAt = 0;  // waktu mulai dengar (cegah klik berulang membatalkan rekaman)
+let listenTimer = null;
+let retryTimer = null;
 let listenToken = 0;   // untuk membatalkan callback lama
 let loadToken = 0;     // untuk membatalkan startLesson yang tersusul
 
 function stopListening() {
   listenToken++;
+  clearTimeout(listenTimer); listenTimer = null;
+  clearTimeout(retryTimer); retryTimer = null;
   if (recog) { try { recog.abort(); } catch { /* abaikan */ } recog = null; }
+  if (typeof bgm !== 'undefined') bgm.setMicPause(false);
   document.body.classList.remove('is-listening');
   if (L?.ui) setMicUI(false);
 }
@@ -311,7 +338,7 @@ function showItem() {
   coach(instructionText(L.item), { listenAfter: true });
 }
 
-/** Kak Claude berbicara (teks + suara). Setelah selesai bisa otomatis mulai mendengarkan. */
+/** Unyil berbicara (teks + suara). Setelah selesai memberi jeda 450ms agar saluran audio Android siap untuk mikrofon. */
 function coach(text, { listenAfter = false, then = null } = {}) {
   if (!L?.ui) return;
   L.ui.bubble.textContent = text;
@@ -322,7 +349,12 @@ function coach(text, { listenAfter = false, then = null } = {}) {
     done = true;
     if (!L || tok !== listenToken || state.screen !== 'lesson') return;
     if (then) then();
-    else if (listenAfter && state.autoMic && micSupported) startListening();
+    else if (listenAfter && state.autoMic && micSupported) {
+      clearTimeout(listenTimer);
+      listenTimer = setTimeout(() => {
+        if (tok === listenToken && L && !L.busy && state.screen === 'lesson') startListening({ auto: true });
+      }, 450);
+    }
   };
   if (!state.sound || !canSpeak) {
     setTimeout(after, then ? 1400 : 300);
@@ -361,9 +393,11 @@ function renderLesson() {
   const target = h('div', { class: 'target-card', style: `--c:${L.stage.color}` }, renderTarget(item));
   const heard = h('div', { class: 'heard' });
   const mic = micSupported
-    ? h('button', { class: 'mic-btn', onclick: () => (recog ? recog.stop() : startListening()) })
+    ? h('button', { class: 'mic-btn', onclick: onMicTap })
     : h('button', { class: 'mic-btn self', onclick: () => correct() }, h('span', { class: 'mic-icon' }, '✔'), 'Sudah kubaca');
-  const accept = h('button', { class: 'btn small hidden', title: 'Untuk orang tua: jika adek sebenarnya sudah benar tapi mikrofon salah dengar', onclick: () => { L.attempts = Math.max(1, L.attempts); correct(); } }, '✔ Anggap benar');
+  const accept = micSupported
+    ? h('button', { class: 'btn small', title: 'Ketuk jika adek sudah membacanya dengan benar', onclick: () => { stopListening(); correct(); } }, '✔ Sudah kubaca')
+    : null;
 
   L.ui = { bubble, target, heard, mic, accept };
   $('#lessonBody').replaceChildren(
@@ -387,48 +421,155 @@ function renderLesson() {
   micNotice() && $('#lessonBody').append(micNotice());
 }
 
-function startListening() {
+function onMicTap() {
+  if (!L || L.busy || !micSupported) return;
+  if (recog) {
+    // Cegah klik berulang/spam dalam < 800ms langsung memutus rekaman yang baru mulai
+    if (Date.now() - recogStartAt < 800) return;
+    try { recog.stop(); } catch { /* abaikan */ }
+    return;
+  }
+  const wasSpeaking = canSpeak && (speechSynthesis.speaking || speechSynthesis.pending);
+  stopListening();
+  stopReading();
+  if (wasSpeaking) {
+    // Beri jeda singkat agar audio TTS Android benar-benar berhenti sebelum membuka mikrofon
+    const tok = listenToken;
+    L.ui.heard.textContent = '🎤 Menyiapkan mikrofon...';
+    listenTimer = setTimeout(() => {
+      if (tok === listenToken && L && !L.busy && state.screen === 'lesson') startListening({ auto: false });
+    }, 300);
+  } else {
+    startListening({ auto: false });
+  }
+}
+
+function startListening({ auto = false, retry = 0, seen = null } = {}) {
   if (!L || recog || L.busy || !micSupported) return;
-  if (canSpeak) speechSynthesis.cancel();
+  if (typeof bgm !== 'undefined') bgm.setMicPause(true);
   const tok = listenToken;
+  const allSeen = seen || new Set();
   const rec = new SR();
   rec.lang = 'id-ID';
   rec.interimResults = true;
   rec.maxAlternatives = 5;
   rec.continuous = false;
-  let alts = [];
   let err = null;
   let timer = null;
-  rec.onresult = (e) => {
-    const results = [...e.results];
-    const n = Math.max(...results.map((r) => r.length));
-    alts = Array.from({ length: n }, (_, k) => results.map((r) => (r[k] || r[0]).transcript).join(' ').trim());
-    if (L?.ui) L.ui.heard.textContent = '👂 ' + alts[0];
+  let wonEarly = false;
+
+  rec.onaudiostart = () => {
+    if (tok !== listenToken || !L?.ui) return;
+    L.ui.heard.classList.add('active');
+    if (!allSeen.size) L.ui.heard.textContent = retry ? '🎤 Masih mendengarkan... baca lebih keras ya!' : '🎤 Mikrofon aktif — ayo baca yang keras!';
   };
+  const onSound = () => {
+    if (tok !== listenToken || !L?.ui || allSeen.size) return;
+    L.ui.heard.classList.add('active');
+    L.ui.heard.textContent = '🔊 Suara masuk! Teruskan...';
+  };
+  rec.onsoundstart = onSound;
+  rec.onspeechstart = onSound;
+
+  rec.onresult = (e) => {
+    if (tok !== listenToken || !L || wonEarly) return;
+    let latest = '';
+    const results = [...e.results];
+    const maxAlt = Math.max(1, ...results.map((r) => r.length));
+    for (let k = 0; k < maxAlt; k++) {
+      const joined = results.map((r) => (r[k] || r[0]).transcript).join(' ').trim();
+      if (joined) {
+        allSeen.add(joined);
+        if (k === 0) latest = joined;
+      }
+    }
+    for (const r of results) {
+      for (let k = 0; k < r.length; k++) {
+        const t = r[k].transcript.trim();
+        if (t) allSeen.add(t);
+      }
+    }
+    if (latest && L?.ui) {
+      L.ui.heard.classList.add('active');
+      L.ui.heard.textContent = `👂 "${latest}"`;
+    }
+    if (allSeen.size && judge(L.item, [...allSeen])) {
+      wonEarly = true;
+      clearTimeout(timer);
+      recog = null;
+      try { rec.abort(); } catch { /* abaikan */ }
+      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+      correct();
+    }
+  };
+
   rec.onerror = (e) => { err = e.error; };
   rec.onend = () => {
     clearTimeout(timer);
     if (recog === rec) recog = null;
-    if (tok !== listenToken || !L) return;
-    setMicUI(false);
-    if (err === 'not-allowed' || err === 'service-not-allowed') {
-      coach('Unyil belum diizinkan memakai mikrofon. Minta bantuan orang tua untuk mengizinkan mikrofon di browser, ya.');
+    if (wonEarly || tok !== listenToken || !L) return;
+    if (L.ui) L.ui.heard.classList.remove('active');
+    if (err === 'aborted') {
+      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+      setMicUI(false);
       return;
     }
-    if (err === 'network') { coach('Pendengaran Unyil butuh internet. Periksa koneksi internet, lalu coba lagi, ya.'); return; }
-    if (err === 'aborted') return;
-    sfx.micOff();
-    handleHeard(alts);
+    if (err === 'not-allowed' || err === 'service-not-allowed') {
+      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+      setMicUI(false);
+      if (auto) {
+        L.ui.heard.textContent = '👆 Ketuk tombol mikrofon di bawah, lalu baca ya!';
+      } else {
+        coach('Unyil belum diizinkan memakai mikrofon. Minta bantuan orang tua mengizinkan mikrofon di browser, ya.');
+      }
+      return;
+    }
+    if (err === 'audio-capture') {
+      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+      setMicUI(false);
+      coach('Mikrofon HP tidak terdeteksi atau sedang dipakai aplikasi lain. Coba tutup aplikasi lain lalu tekan mikrofon lagi, ya.');
+      return;
+    }
+    if (err === 'language-not-supported') {
+      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+      setMicUI(false);
+      coach('Pengenal suara Bahasa Indonesia belum aktif di HP ini. Kamu bisa pakai tombol "Sudah kubaca" di bawah, ya.');
+      return;
+    }
+    if (err === 'network') {
+      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+      setMicUI(false);
+      coach('Pendengaran Unyil butuh internet. Periksa koneksi internet, lalu coba lagi, ya.');
+      return;
+    }
+    // Android Chrome sering memutus otomatis setelah 1-2 detik diam: ulangi diam-diam hingga 2 kali
+    if ((err === 'no-speech' || (!err && allSeen.size === 0)) && retry < 2) {
+      L.ui.heard.classList.add('active');
+      L.ui.heard.textContent = '🎤 Masih mendengarkan... baca lebih dekat ke mikrofon ya!';
+      retryTimer = setTimeout(() => {
+        if (tok === listenToken && L && !L.busy && state.screen === 'lesson') {
+          startListening({ auto, retry: retry + 1, seen: allSeen });
+        }
+      }, 250);
+      return;
+    }
+    if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+    setMicUI(false);
+    handleHeard([...allSeen]);
   };
+
   recog = rec;
+  recogStartAt = Date.now();
   try {
     rec.start();
-    sfx.micOn();
     setMicUI(true);
-    L.ui.heard.textContent = '';
-    timer = setTimeout(() => { try { rec.stop(); } catch { /* abaikan */ } }, 9000);
+    if (!retry && L?.ui) L.ui.heard.textContent = '🎤 Menyiapkan mikrofon...';
+    timer = setTimeout(() => { try { rec.stop(); } catch { /* abaikan */ } }, 7500);
   } catch {
     recog = null;
+    if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+    setMicUI(false);
+    if (auto && L?.ui) L.ui.heard.textContent = '👆 Ketuk tombol mikrofon di bawah, lalu baca ya!';
   }
 }
 
@@ -438,13 +579,12 @@ async function handleHeard(alts) {
   L.ui.heard.textContent = heard ? `👂 Unyil mendengar: "${heard}"` : '';
   if (heard && judge(item, alts)) return correct();
   if (!heard) {
-    coach('Unyil belum mendengar suaramu. Tekan tombol mikrofon, lalu baca dengan suara yang keras dan jelas, ya.');
+    coach('Unyil belum mendengar suaramu. Tekan tombol mikrofon, lalu baca pelan dan keras dekat HP ya — atau ketuk "Sudah kubaca".');
     return;
   }
 
   L.attempts++;
   sfx.wrong();
-  L.ui.accept.classList.remove('hidden');
   L.ui.target.replaceChildren(renderTarget(item, { bad: item.type === 'suku' ? -1 : firstMissing(item, heard) }));
   L.ui.target.classList.remove('shake'); void L.ui.target.offsetWidth; L.ui.target.classList.add('shake');
 

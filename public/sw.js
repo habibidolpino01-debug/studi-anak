@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'studi-anak-v2';
+const CACHE = 'studi-anak-v3';
 const ASSETS = [
   '/',
   '/index.html',
