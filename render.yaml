@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: studi-anak
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CLAUDE_MODEL
+        value: claude-haiku-4-5
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "40"

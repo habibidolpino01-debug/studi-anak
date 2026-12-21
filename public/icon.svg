@@ -1,0 +1,36 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="272" r="186" fill="#fff4d6" stroke="#ffd23f" stroke-width="14"/>
+  <!-- Baju -->
+  <path d="M126 426 Q256 364 386 426 L372 454 Q256 472 140 454 Z" fill="#ff9f1c"/>
+  <path d="M204 382 L256 422 L308 382" fill="#fff" stroke="#ffd23f" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Telinga -->
+  <circle cx="126" cy="284" r="32" fill="#ffd5b0"/><circle cx="126" cy="284" r="16" fill="#f7b792"/>
+  <circle cx="386" cy="284" r="32" fill="#ffd5b0"/><circle cx="386" cy="284" r="16" fill="#f7b792"/>
+  <!-- Kepala & poni -->
+  <circle cx="256" cy="272" r="126" fill="#ffd5b0"/>
+  <path d="M130 250 Q140 164 256 164 Q372 164 382 250 Q356 208 320 208 Q288 186 256 212 Q222 186 192 208 Q156 208 130 250 Z" fill="#2d2424"/>
+  <!-- Peci -->
+  <path d="M138 192 Q256 142 374 192 L360 110 Q256 74 152 110 Z" fill="#23232e"/>
+  <path d="M166 124 Q248 102 336 120" fill="none" stroke="#424256" stroke-width="10" stroke-linecap="round"/>
+  <path d="M138 178 Q256 138 374 178 L370 196 Q256 156 142 196 Z" fill="#ffd23f"/>
+  <!-- Alis -->
+  <path d="M180 236 Q202 222 224 236" fill="none" stroke="#2d2424" stroke-width="11" stroke-linecap="round"/>
+  <path d="M288 236 Q310 222 332 236" fill="none" stroke="#2d2424" stroke-width="11" stroke-linecap="round"/>
+  <!-- Pipi -->
+  <ellipse cx="170" cy="308" rx="25" ry="16" fill="#ff9eb5" opacity=".75"/>
+  <ellipse cx="342" cy="308" rx="25" ry="16" fill="#ff9eb5" opacity=".75"/>
+  <!-- Mata -->
+  <circle cx="202" cy="272" r="21" fill="#23232e"/><circle cx="195" cy="264" r="8" fill="#fff"/>
+  <circle cx="310" cy="272" r="21" fill="#23232e"/><circle cx="303" cy="264" r="8" fill="#fff"/>
+  <!-- Hidung & senyum -->
+  <circle cx="256" cy="298" r="8" fill="#ebaa82"/>
+  <path d="M206 326 Q256 386 306 326 Z" fill="#b53b47"/>
+  <path d="M224 352 Q256 372 288 352 Q256 338 224 352 Z" fill="#ff758f"/>
+</svg>
