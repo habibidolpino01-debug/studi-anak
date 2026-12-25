@@ -56,6 +56,7 @@ const state = {
   useMyVoice: store.get('pakaiSuaraku', true),
   screen: 'home',
   ai: false,
+  provider: null,
   model: null,
 };
 
@@ -613,7 +614,7 @@ function readSentences(els, texts) {
 
 /* ---------- API ---------- */
 async function api(name, body = {}) {
-  if (!state.ai) throw new Error('AI belum aktif. Minta orang tua mengisi API key Claude.');
+  if (!state.ai) throw new Error('AI belum aktif. Minta orang tua mengisi GEMINI_API_KEY (gratis) atau ANTHROPIC_API_KEY.');
   const res = await fetch('/api/' + name, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -1457,8 +1458,8 @@ function renderSettings(box, first) {
     h('label', { class: 'field check' }, autoMic, h('span', {}, '🎤 Mikrofon otomatis menyala setelah Unyil selesai bicara')),
     first ? null : h('label', { class: 'field check' }, unlockAll, h('span', {}, '🔓 Buka semua tahap huruf (tanpa harus berurutan)')),
     h('p', { class: 'ai-status' }, state.ai
-      ? `✅ AI Unyil (Claude) aktif — model ${state.model}`
-      : '🔌 AI belum aktif. Isi ANTHROPIC_API_KEY di file .env, lalu jalankan ulang aplikasi. Latihan tanpa AI tetap bisa dipakai.'),
+      ? `✅ AI Unyil (${state.provider === 'gemini' ? 'Google Gemini' : 'Claude'}) aktif — model ${state.model}`
+      : '🔌 AI belum aktif. Isi GEMINI_API_KEY (gratis dari aistudio.google.com/apikey) atau ANTHROPIC_API_KEY di Environment Variables Vercel / file .env.'),
     h('div', { class: 'row' },
       first ? null : h('button', { class: 'btn', onclick: closeModal }, 'Batal'),
       h('button', { class: 'btn btn-primary', onclick: save }, first ? 'Ayo Mulai! 🚀' : 'Simpan')));
@@ -1472,9 +1473,12 @@ async function checkAI() {
     const r = await fetch('/api/status');
     const d = await r.json();
     state.ai = !!d.ai;
-    state.model = d.model;
+    state.provider = d.provider || null;
+    state.model = d.model || null;
   } catch {
     state.ai = false;
+    state.provider = null;
+    state.model = null;
   }
   document.body.classList.toggle('no-ai', !state.ai);
   $('#aiBanner').classList.toggle('hidden', state.ai);

@@ -2,8 +2,8 @@
 /**
  * Studi Anak — server kecil tanpa dependensi tambahan (cukup Node.js 20.12+).
  *  - Menyajikan aplikasi web dari folder /public
- *  - Meneruskan permintaan AI ke Claude API resmi dari Anthropic
- * API key HANYA disimpan di server (file .env) dan tidak pernah dikirim ke browser.
+ *  - Meneruskan permintaan AI ke Google Gemini API (ada kuota gratis) atau Claude API (Anthropic)
+ * API key HANYA disimpan di server (file .env / Environment Variables) dan tidak pernah dikirim ke browser.
  */
 const http = require('node:http');
 const https = require('node:https');
@@ -15,9 +15,21 @@ try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* file .env 
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
-const API_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
-const MODEL = (process.env.CLAUDE_MODEL || 'claude-haiku-4-5').trim();
-const AI_ON = API_KEY.length > 0;
+const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-flash-latest').trim();
+const CLAUDE_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
+const CLAUDE_MODEL = (process.env.CLAUDE_MODEL || 'claude-haiku-4-5').trim();
+const WANTED_PROVIDER = (process.env.AI_PROVIDER || '').trim().toLowerCase();
+
+const PROVIDER = (() => {
+  if (WANTED_PROVIDER === 'claude' && CLAUDE_KEY) return 'claude';
+  if (WANTED_PROVIDER === 'gemini' && GEMINI_KEY) return 'gemini';
+  if (GEMINI_KEY) return 'gemini';
+  if (CLAUDE_KEY) return 'claude';
+  return null;
+})();
+const MODEL = PROVIDER === 'gemini' ? GEMINI_MODEL : PROVIDER === 'claude' ? CLAUDE_MODEL : null;
+const AI_ON = PROVIDER !== null;
 const RATE_LIMIT = Number(process.env.RATE_LIMIT_PER_MINUTE) || 40;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 10 * 1024;
@@ -88,11 +100,11 @@ async function askClaude(prompt, maxTokens = 1024) {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-api-key': API_KEY,
+      'x-api-key': CLAUDE_KEY,
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: MODEL,
+      model: CLAUDE_MODEL,
       max_tokens: maxTokens,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: prompt }],
@@ -106,6 +118,41 @@ async function askClaude(prompt, maxTokens = 1024) {
     throw err;
   }
   return arr(data.content).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+}
+
+async function askGemini(prompt, maxTokens = 1024, { json = false } = {}) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`;
+  const generationConfig = {
+    maxOutputTokens: Math.max(maxTokens, 1024),
+  };
+  if (json) generationConfig.responseMimeType = 'application/json';
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-goog-api-key': GEMINI_KEY,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig,
+    }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  const parts = arr(data?.candidates?.[0]?.content?.parts);
+  const text = parts.filter((p) => typeof p?.text === 'string' && !p?.thought).map((p) => p.text).join('').trim();
+  if (!text) throw badAI();
+  return text;
+}
+
+function askAI(prompt, maxTokens = 1024, opts = {}) {
+  return PROVIDER === 'gemini' ? askGemini(prompt, maxTokens, opts) : askClaude(prompt, maxTokens);
 }
 
 function parseJSON(text) {
@@ -152,12 +199,15 @@ function segment(word, allowed) {
 
 function friendlyError(e) {
   const msg = String(e?.message || '');
+  const label = PROVIDER === 'gemini' ? 'Gemini' : 'Claude';
+  const keyName = PROVIDER === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY';
+  const modelVar = PROVIDER === 'gemini' ? 'GEMINI_MODEL' : 'CLAUDE_MODEL';
   if (e?.name === 'TimeoutError') return 'Unyil terlalu lama menjawab. Coba lagi ya.';
-  if (e?.status === 401) return 'API key Claude tidak valid. Minta orang tua memeriksa file .env.';
-  if (e?.status === 403) return 'API key Claude tidak punya izin. Periksa akun Anthropic.';
-  if (e?.status === 404) return `Model "${MODEL}" tidak ditemukan. Periksa CLAUDE_MODEL di file .env.`;
-  if (/credit balance/i.test(msg)) return 'Saldo kredit Claude habis. Orang tua bisa mengisi ulang di console.anthropic.com.';
-  if (e?.status === 429 || e?.status === 529) return 'Unyil sedang sibuk. Tunggu sebentar lalu coba lagi ya.';
+  if (e?.status === 401 || (e?.status === 400 && /api[_ ]?key/i.test(msg))) return `API key ${label} tidak valid. Minta orang tua memeriksa ${keyName}.`;
+  if (e?.status === 403) return `API key ${label} tidak punya izin. Periksa pengaturan akun ${label}.`;
+  if (e?.status === 404) return `Model "${MODEL}" tidak ditemukan. Periksa ${modelVar} di pengaturan server.`;
+  if (/credit balance/i.test(msg)) return 'Saldo kredit Claude habis. Orang tua bisa mengisi ulang di console.anthropic.com atau ganti ke Gemini gratis.';
+  if (e?.status === 429 || e?.status === 529) return 'Kuota AI lagi penuh atau sibuk. Tunggu sebentar lalu coba lagi ya.';
   if (e?.badAI) return 'Jawaban Unyil kurang rapi. Coba sekali lagi ya.';
   return 'Unyil sedang tidak bisa dihubungi. Periksa internet lalu coba lagi.';
 }
@@ -178,7 +228,7 @@ Lalu buat ${lv.soal} pertanyaan pemahaman pilihan ganda tentang isi cerita, masi
 Format JSON:
 {"judul":"...","emoji":"satu emoji yang cocok","kalimat":["kalimat 1","kalimat 2"],"soal":[{"tanya":"...","pilihan":["...","...","..."],"jawaban":0}]}
 "jawaban" adalah indeks (0, 1, atau 2) dari pilihan yang benar. Acak posisi jawaban yang benar.`;
-    const d = parseJSON(await askClaude(prompt, 2000));
+    const d = parseJSON(await askAI(prompt, 2000, { json: true }));
     const kalimat = arr(d.kalimat).map((s) => clean(s, 300)).filter(Boolean).slice(0, 12);
     const soal = arr(d.soal)
       .map((q) => ({
@@ -201,7 +251,7 @@ Pecah setiap kata menjadi suku kata sesuai kaidah Bahasa Indonesia, beri satu em
 Format JSON:
 {"kata":[{"kata":"buku","suku":["bu","ku"],"emoji":"📘","kalimat":"Adi membaca buku."}]}
 Gabungan semua suku kata harus sama persis dengan katanya. Gunakan huruf kecil.`;
-    const d = parseJSON(await askClaude(prompt, 1200));
+    const d = parseJSON(await askAI(prompt, 1200, { json: true }));
     const norm = (s) => s.toLowerCase().replace(/[^a-z]/g, '');
     const kata = arr(d.kata)
       .map((k) => ({
@@ -224,7 +274,7 @@ Latar cerita: ${theme}. Gunakan nama tokoh Indonesia dan benda sehari-hari. Jawa
 
 Format JSON:
 {"soal":"teks soal cerita","hitungan":"ekspresi matematika memakai angka dan + - * / ( ) saja, contoh: (4 * 6) - 5","jawaban":19,"emoji":"satu emoji","petunjuk":"petunjuk singkat tanpa menyebut jawabannya"}`;
-    const d = parseJSON(await askClaude(prompt, 600));
+    const d = parseJSON(await askAI(prompt, 600, { json: true }));
     const soal = clean(d.soal, 400);
     let jawaban = Number(d.jawaban);
     const hasil = safeEval(d.hitungan);
@@ -244,7 +294,7 @@ Format JSON:
 Jawaban anak: ${anak || '(belum menjawab)'}
 Jawaban yang benar: ${benar}
 Jelaskan cara menemukan jawaban yang benar langkah demi langkah dalam 2–4 kalimat pendek. Awali dengan kalimat yang menyemangati. Tulis sebagai teks biasa tanpa markdown, tanpa tanda bintang, dan tanpa daftar bernomor.`;
-    return { teks: clean(await askClaude(prompt, 500), 1200) };
+    return { teks: clean(await askAI(prompt, 500), 1200) };
   },
 
   /** Kata & kalimat latihan yang HANYA memakai suku kata yang sudah dipelajari (belajar bertahap) */
@@ -262,7 +312,7 @@ Tugas:
 
 Format JSON:
 {"kata":[{"kata":"baju","emoji":"👕"}],"kalimat":["ibu cuci baju"]}`;
-    const d = parseJSON(await askClaude(prompt, 900));
+    const d = parseJSON(await askAI(prompt, 900, { json: true }));
     const seen = new Set();
     const kata = arr(d.kata)
       .map((k) => ({ kata: clean(k?.kata, 20).toLowerCase(), emoji: clean(k?.emoji, 12) }))
@@ -305,7 +355,7 @@ Tanggapi sebagai guru yang sangat sabar dan lembut:
 - Akhiri dengan ajakan mencoba lagi.
 - Hasil mikrofon kadang kurang tepat, jadi jangan menuduh anak.
 - Maksimal 2 kalimat pendek (paling banyak 30 kata). Teks biasa tanpa markdown dan tanpa emoji.`;
-    return { teks: clean(await askClaude(prompt, 200), 400) };
+    return { teks: clean(await askAI(prompt, 200), 400) };
   },
 
   /** Arti sebuah kata dalam cerita */
@@ -315,7 +365,7 @@ Tanggapi sebagai guru yang sangat sabar dan lembut:
     if (!kata) throw new ClientError(400, 'Kata tidak boleh kosong.');
     const prompt = `Jelaskan arti kata "${kata}" (dari kalimat: "${kalimat}") untuk ${lv.label}.
 Gunakan 1–2 kalimat yang sangat sederhana, lalu beri satu contoh kalimat lain. Teks biasa tanpa markdown.`;
-    return { teks: clean(await askClaude(prompt, 300), 800) };
+    return { teks: clean(await askAI(prompt, 300), 800) };
   },
 };
 
@@ -393,14 +443,14 @@ const handler = async (req, res) => {
   }
 
   if (apiName === 'status') {
-    return sendJSON(res, 200, { ai: AI_ON, model: AI_ON ? MODEL : null });
+    return sendJSON(res, 200, { ai: AI_ON, provider: PROVIDER, model: AI_ON ? MODEL : null });
   }
 
   if (apiName !== null) {
     const fn = Object.hasOwn(handlers, apiName) ? handlers[apiName] : null;
     if (!fn) return sendJSON(res, 404, { error: 'Tidak ditemukan.' });
     if (req.method !== 'POST') return sendJSON(res, 405, { error: 'Metode tidak diizinkan.' });
-    if (!AI_ON) return sendJSON(res, 503, { error: 'AI belum aktif. Minta orang tua mengisi ANTHROPIC_API_KEY di file .env.', offline: true });
+    if (!AI_ON) return sendJSON(res, 503, { error: 'AI belum aktif. Isi GEMINI_API_KEY (gratis) atau ANTHROPIC_API_KEY di pengaturan server.', offline: true });
     if (!rateOk(clientIp(req))) return sendJSON(res, 429, { error: 'Wah, cepat sekali! Istirahat sebentar, lalu coba lagi ya.' });
     try {
       const body = await readBody(req);
@@ -446,8 +496,8 @@ if (require.main === module) {
       }
     }
     console.log(AI_ON
-      ? `\n  ✅ Otak AI Unyil (Claude) aktif — model: ${MODEL}`
-      : '\n  🔌 AI belum aktif (mode tanpa AI). Isi ANTHROPIC_API_KEY di file .env lalu jalankan ulang.');
+      ? `\n  ✅ Otak AI Unyil (${PROVIDER === 'gemini' ? 'Google Gemini' : 'Claude'}) aktif — model: ${MODEL}`
+      : '\n  🔌 AI belum aktif (mode tanpa AI). Isi GEMINI_API_KEY (gratis) atau ANTHROPIC_API_KEY lalu jalankan ulang.');
     console.log('\n  Tekan Ctrl+C untuk berhenti.\n');
   });
 }

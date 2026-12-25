@@ -6,6 +6,10 @@ services:
     buildCommand: ""
     startCommand: node server.js
     envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: CLAUDE_MODEL

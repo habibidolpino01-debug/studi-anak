@@ -1,7 +1,7 @@
 # 🧢 Studi Anak — Belajar Membaca & Berhitung bersama Unyil
 
-Aplikasi web belajar untuk anak usia **4–12 tahun** (bisa diatur), ditemani maskot **Unyil** dengan otak AI resmi **Claude dari Anthropic**.
-Bisa dibuka di laptop maupun HP (lewat browser).
+Aplikasi web belajar untuk anak usia **4–12 tahun** (bisa diatur), ditemani maskot **Unyil** dengan otak AI **Google Gemini (kuota gratis resmi)** atau **Claude (Anthropic)**.
+Bisa dibuka di laptop maupun HP (lewat browser), dan dilengkapi **Studio Rekam Suara Sendiri**!
 
 ## ✨ Fitur
 
@@ -21,11 +21,10 @@ Fitur lain: 🧢 maskot animasi Unyil (mulut gerak saat bicara, mata berkedip & 
 
 ## 💰 Soal biaya (penting)
 
-- **Aplikasinya gratis** dan bisa dipakai **tanpa AI sama sekali** (semua latihan dasar tetap jalan).
-- **Claude API resmi berbayar sesuai pemakaian** — tidak ada cara resmi untuk memakainya gratis.
-  Dengan model `claude-haiku-4-5` (paling hemat), satu cerita atau satu penjelasan biasanya hanya
-  **beberapa puluh rupiah**. Isi saldo kecil saja (misalnya US$5) sudah cukup untuk pemakaian sangat lama.
-- Server membatasi 40 permintaan AI per menit per perangkat agar saldo aman.
+- **Aplikasinya gratis** dan bisa dipakai **tanpa AI sama sekali** (semua latihan dasar + rekaman suara sendiri tetap jalan).
+- **Google Gemini API (disarankan — GRATIS):** buat API key gratis di https://aistudio.google.com/apikey lalu isi `GEMINI_API_KEY`.
+- **Claude API resmi (opsional — berbayar sesuai pemakaian):** butuh saldo prabayar minimal US$5 di console.anthropic.com; isi `ANTHROPIC_API_KEY`.
+- Server membatasi 40 permintaan AI per menit per perangkat agar kuota/saldo aman.
 
 ## 🚀 Cara menjalankan (Windows)
 
@@ -95,8 +94,11 @@ mulai.bat                   Klik dua kali untuk menjalankan di Windows
 
 | Nama | Keterangan | Bawaan |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | API key Claude (kosong = mode tanpa AI) | – |
-| `CLAUDE_MODEL` | Model Claude yang dipakai, bisa diganti model lain yang tersedia di akun Anda | `claude-haiku-4-5` |
+| `GEMINI_API_KEY` | API key gratis Google Gemini (disarankan) | – |
+| `GEMINI_MODEL` | Model Gemini yang dipakai | `gemini-flash-latest` |
+| `ANTHROPIC_API_KEY` | (Opsional) API key Claude (berbayar prabayar) | – |
+| `CLAUDE_MODEL` | Model Claude yang dipakai | `claude-haiku-4-5` |
+| `AI_PROVIDER` | (Opsional) Paksa `gemini` atau `claude` jika kedua key diisi | otomatis (prioritas `gemini`) |
 | `PORT` | Port server | `3000` |
 | `RATE_LIMIT_PER_MINUTE` | Batas permintaan AI per menit per perangkat | `40` |
 | `HTTPS_KEY`, `HTTPS_CERT` | (Opsional) Lokasi file sertifikat HTTPS agar mikrofon bisa dipakai dari HP | – |
