@@ -1,11 +1,12 @@
 'use strict';
-const CACHE = 'studi-anak-v3';
+const CACHE = 'studi-anak-v5';
 const ASSETS = [
   '/',
   '/index.html',
   '/style.css',
   '/app.js',
   '/tahap.js',
+  '/studio.js',
   '/manifest.webmanifest',
   '/icon.svg',
   '/icon-192.png',

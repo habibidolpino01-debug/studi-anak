@@ -28,19 +28,55 @@ const LETTER_NAMES = {
   s: ['es'], t: ['te'], u: ['u'], v: ['fe', 've'], w: ['we'], x: ['eks', 'xe'], y: ['ye'], z: ['zet', 'ze'],
 };
 const VOWEL_ALIASES = {
-  a: ['a', 'ah', 'ha', 'ak'],
-  i: ['i', 'ih', 'hi', 'yi', 'iya', 'ini'],
-  u: ['u', 'uh', 'hu', 'wu'],
-  e: ['e', 'eh', 'he', 'ey'],
-  o: ['o', 'oh', 'ho', 'ok'],
+  a: ['a', 'ah', 'ha', 'ak', 'aa', 'haa'],
+  i: ['i', 'ih', 'hi', 'yi', 'iya', 'ini', 'ii'],
+  u: ['u', 'uh', 'hu', 'wu', 'uu'],
+  e: ['e', 'eh', 'he', 'ey', 'ee', 'ek'],
+  o: ['o', 'oh', 'ho', 'ok', 'oo'],
 };
+// Variasi wajar pengenal suara Indonesia untuk suku kata pendek (tanpa menukar suku kata yang berbeda!)
 const SYL_EXTRA = {
-  ba: ['mba', 'mbak'],
-  bu: ['ibu'],
-  ci: ['cie'],
-  ga: ['nggak', 'engga'],
+  ba: ['mba', 'mbak', 'baa'],
+  bu: ['ibu', 'buu'],
+  ca: ['cha', 'tca', 'caa'],
+  ci: ['cie', 'chi', 'tci', 'cii'],
+  cu: ['chu', 'tcu', 'cuu'],
+  ce: ['che', 'tce', 'cee'],
+  co: ['cho', 'tco', 'coo'],
+  ga: ['gak', 'nggak', 'engga'],
   ya: ['iya'],
 };
+
+/* ---------- Kata contoh jangkar untuk TTS & latihan pengenalan suku kata ----------
+   Memakai sayLetter() dan saySyl() dari app.js supaya teks layar bersih,
+   sedangkan mesin suara selalu menerima konteks Bahasa Indonesia yang jelas. */
+const SYL_WORD = {
+  a: 'apel', i: 'ikan', u: 'ular', e: 'elang', o: 'obat',
+  ba: 'balon', bi: 'biru', bu: 'buku', be: 'bebek', bo: 'bola',
+  ca: 'cabe', ci: 'cicak', cu: 'cuci', ce: 'ceri', co: 'coba',
+  da: 'dadu', di: 'dinding', du: 'dua', de: 'desa', do: 'domba',
+  fa: 'fajar', fi: 'film', fu: 'fungsi', fe: 'feri', fo: 'foto',
+  ga: 'gajah', gi: 'gigi', gu: 'gula', ge: 'geser', go: 'gosok',
+  ha: 'hati', hi: 'hiu', hu: 'hujan', he: 'hewan', ho: 'hobi',
+  ja: 'jari', ji: 'jinjing', ju: 'jujur', jo: 'joget',
+  ka: 'kaki', ki: 'kiri', ku: 'kuda', ke: 'keju', ko: 'kopi',
+  la: 'lagu', li: 'lima', lu: 'lucu', le: 'lele', lo: 'lomba',
+  ma: 'mata', mi: 'minum', mu: 'mulut', me: 'meja', mo: 'mobil',
+  na: 'nasi', ni: 'nilai', nu: 'nusa', ne: 'nenek', no: 'nomor',
+  pa: 'padi', pi: 'pipi', pu: 'pulau', pe: 'pena', po: 'pohon',
+  ra: 'raja', ri: 'rindu', ru: 'rusa', re: 'rela', ro: 'roti',
+  sa: 'sapi', si: 'sikat', su: 'susu', se: 'sewa', so: 'soto',
+  ta: 'tali', ti: 'tiga', tu: 'tutup', te: 'teko', to: 'topi',
+  va: 'vas', vi: 'video',
+  wa: 'warna', wi: 'wina', wu: 'wujud', we: 'weker', wo: 'wortel',
+  ya: 'yakin', yo: 'yoyo',
+  za: 'zaman', ze: 'zebra',
+};
+function saySylHint(s) {
+  const k = String(s || '').toLowerCase();
+  const word = SYL_WORD[k];
+  return word ? `${saySyl(k)}, seperti kata ${word}` : saySyl(k);
+}
 const NUM_WORDS = { 0: 'nol', 1: 'satu', 2: 'dua', 3: 'tiga', 4: 'empat', 5: 'lima', 6: 'enam', 7: 'tujuh', 8: 'delapan', 9: 'sembilan', 10: 'sepuluh' };
 
 /* Bank kata cadangan (dipakai jika AI tidak aktif). Hanya kata berpola konsonan+vokal. */
@@ -180,33 +216,61 @@ function firstMissing(item, heard) {
 }
 
 const modelReading = (item) => (item.type === 'kata' ? `${item.suku.join('... ')}... ${item.text}` : item.text);
+const modelReadingSay = (item) => {
+  if (item.type === 'suku') return saySylHint(item.text);
+  if (item.type === 'kata') return `${item.suku.map(saySyl).join('... ')}... ${item.text}`;
+  return item.text;
+};
 
-function localFeedback(item, heard) {
+/** Mengembalikan { display, say } agar teks layar bersih & pengucapan TTS Bahasa Indonesia tepat. */
+function feedbackPair(item, heard) {
   if (item.type === 'suku') {
     const t = item.text;
-    return t.length === 2
-      ? `Hampir! Unyil mendengar "${heard}". Huruf ${t[0].toUpperCase()} bertemu ${t[1]}, dibaca ${t}. Ayo coba lagi!`
-      : `Hampir! Ini huruf ${t.toUpperCase()}, dibaca ${t}. Buka mulutmu lebar-lebar, lalu coba lagi ya!`;
+    const anchor = SYL_WORD[t] ? ` Seperti kata ${SYL_WORD[t]}.` : '';
+    if (t.length === 2) {
+      return {
+        display: `Hampir! Unyil mendengar "${heard}". Huruf ${t[0].toUpperCase()} bertemu ${t[1]}, dibaca ${t}.${anchor} Ayo coba lagi!`,
+        say: `Hampir! Huruf ${sayLetter(t[0])}, bertemu ${sayLetter(t[1])}, dibaca ${saySyl(t)}.${anchor} Ayo coba lagi!`,
+      };
+    }
+    return {
+      display: `Hampir! Ini huruf ${t.toUpperCase()}, dibaca ${t}.${anchor} Buka mulutmu jelas, lalu coba lagi ya!`,
+      say: `Hampir! Ini huruf ${sayLetter(t)}, dibaca ${saySyl(t)}.${anchor} Coba lagi ya!`,
+    };
   }
   const i = firstMissing(item, heard);
   const part = item.suku[Math.max(0, i)];
   if (item.type === 'kata') {
-    return `Bagus, kamu sudah berani mencoba! Coba perhatikan bagian "${part}". Baca pelan-pelan: ${item.suku.join('... ')}. Ayo coba lagi!`;
+    return {
+      display: `Bagus sudah mencoba! Perhatikan bagian "${part}". Baca pelan: ${item.suku.join(' · ')}. Ayo coba lagi!`,
+      say: `Bagus sudah mencoba! Perhatikan bagian ${saySyl(part)}. Baca pelan: ${item.suku.map(saySyl).join('... ')}. Ayo coba lagi!`,
+    };
   }
-  return `Hebat, sudah mencoba! Perhatikan kata "${part}". Ayo baca pelan-pelan, satu kata demi satu kata.`;
+  return {
+    display: `Hebat sudah mencoba! Perhatikan kata "${part}". Ayo baca satu kata demi satu kata.`,
+    say: `Hebat sudah mencoba! Perhatikan kata ${part}. Ayo baca satu kata demi satu kata.`,
+  };
 }
 
-function instructionText(item) {
+function instructionPair(item) {
   const t = item.text;
   if (item.mode === 'kenal') {
-    return t.length === 1
-      ? `Ini huruf ${t.toUpperCase()}, dibaca ${t}. Ayo ikuti Unyil: ${t}!`
-      : `${t[0].toUpperCase()} bertemu ${t[1]}, dibaca ${t}. Ayo ikuti Unyil: ${t}!`;
+    const anchor = SYL_WORD[t] ? ` Seperti kata ${SYL_WORD[t]}.` : '';
+    if (t.length === 1) {
+      return {
+        display: `Ini huruf ${t.toUpperCase()}, dibaca "${t}".${anchor} Ayo ucapkan: ${t}!`,
+        say: `Ini huruf ${sayLetter(t)}, dibaca ${saySyl(t)}.${anchor} Ayo ucapkan: ${saySyl(t)}!`,
+      };
+    }
+    return {
+      display: `Huruf ${t[0].toUpperCase()} bertemu ${t[1]}, dibaca "${t}".${anchor} Ayo ucapkan: ${t}!`,
+      say: `Huruf ${sayLetter(t[0])}, bertemu ${sayLetter(t[1])}, dibaca ${saySyl(t)}.${anchor} Ayo ucapkan: ${saySyl(t)}!`,
+    };
   }
-  if (item.retry) return 'Kita coba lagi yang tadi, ya. Kamu pasti bisa!';
-  if (item.mode === 'acak') return 'Coba baca suku kata ini, ya!';
-  if (item.mode === 'kata') return 'Sekarang baca kata ini. Pelan-pelan saja, satu suku kata demi satu suku kata.';
-  return 'Wah, sekarang kita baca kalimat! Baca satu kata demi satu kata, ya.';
+  if (item.retry) return { display: 'Kita coba lagi yang tadi, ya. Kamu pasti bisa!', say: 'Kita coba lagi yang tadi, ya. Kamu pasti bisa!' };
+  if (item.mode === 'acak') return { display: 'Coba baca suku kata ini!', say: 'Coba baca suku kata ini!' };
+  if (item.mode === 'kata') return { display: 'Baca kata ini pelan-pelan, ya!', say: 'Baca kata ini pelan-pelan, ya!' };
+  return { display: 'Sekarang baca kalimat ini, satu kata demi satu kata!', say: 'Sekarang baca kalimat ini!' };
 }
 
 /* ---------- Menyusun sesi latihan ---------- */
@@ -257,8 +321,13 @@ async function buildSession(idx) {
 /* =============================================================
    Layar peta tahap
    ============================================================= */
+function voiceNotice() {
+  if (typeof voicesLoaded !== 'function' || !voicesLoaded() || (typeof hasIdVoice === 'function' && hasIdVoice())) return null;
+  return h('div', { class: 'banner' }, '🔊 Suara Bahasa Indonesia belum ditemukan di browser ini — makanya bunyi huruf seperti C atau E bisa terdengar aneh. Coba buka di Google Chrome terbaru atau Microsoft Edge, atau unduh suara Bahasa Indonesia di pengaturan HP.');
+}
+
 function micNotice() {
-  if (micSupported) return null;
+  if (micSupported) return voiceNotice();
   const why = !SR
     ? 'Browser ini belum bisa mendengar suara. Pakai Google Chrome atau Microsoft Edge agar Unyil bisa mendengarkan.'
     : 'Mikrofon hanya bisa dipakai lewat alamat http://localhost atau https. Lihat README untuk membukanya di HP.';
@@ -335,13 +404,30 @@ function showItem() {
   L.attempts = 0;
   L.busy = false;
   renderLesson();
-  coach(instructionText(L.item), { listenAfter: true });
+  const pair = instructionPair(L.item);
+  // Jika suku kata sudah direkam dengan suara sendiri, langsung putar suara asli Anda pada langkah kenalan/acak!
+  const clipKey = L.item.type === 'suku' ? `syl:${L.item.text}` : null;
+  coach(pair.display, { sayText: pair.say, clipKey, listenAfter: true });
 }
 
-/** Unyil berbicara (teks + suara). Setelah selesai memberi jeda 450ms agar saluran audio Android siap untuk mikrofon. */
-function coach(text, { listenAfter = false, then = null } = {}) {
+function playSyl(s, fallbackRate = 0.78) {
+  if (typeof myVoice !== 'undefined' && myVoice.playRaw(`syl:${String(s || '').toLowerCase()}`)) return;
+  speak(saySylHint(s), { rate: fallbackRate });
+}
+
+function playModel(item) {
+  if (typeof myVoice !== 'undefined') {
+    if (item.type === 'suku' && myVoice.playRaw(`syl:${item.text}`)) return;
+    if (item.type === 'kata' && myVoice.playSeq(item.suku.map((s) => `syl:${s}`))) return;
+  }
+  speak(modelReadingSay(item), { rate: 0.78 });
+}
+
+/** Unyil berbicara (teks + suara / rekaman sendiri). Setelah selesai memberi jeda 280ms agar saluran audio HP siap untuk mikrofon. */
+function coach(text, { sayText, clipKey = null, listenAfter = false, then = null } = {}) {
   if (!L?.ui) return;
   L.ui.bubble.textContent = text;
+  const spoken = sayText || text;
   const tok = listenToken;
   let done = false;
   const after = () => {
@@ -353,14 +439,22 @@ function coach(text, { listenAfter = false, then = null } = {}) {
       clearTimeout(listenTimer);
       listenTimer = setTimeout(() => {
         if (tok === listenToken && L && !L.busy && state.screen === 'lesson') startListening({ auto: true });
-      }, 450);
+      }, 280);
     }
   };
-  if (!state.sound || !canSpeak) {
-    setTimeout(after, then ? 1400 : 300);
+  if (!state.sound) {
+    setTimeout(after, then ? 1400 : 250);
+    return;
+  }
+  if (clipKey && typeof myVoice !== 'undefined' && myVoice.playRaw(clipKey, { onend: after })) {
+    setTimeout(after, 6000);
+    return;
+  }
+  if (!canSpeak) {
+    setTimeout(after, then ? 1400 : 250);
   } else {
-    speak(text, { onend: after });
-    setTimeout(after, 3000 + text.length * 110); // cadangan bila suara macet
+    speak(spoken, { rate: 0.84, onend: after });
+    setTimeout(after, 2800 + spoken.length * 105); // cadangan bila suara macet
   }
 }
 
@@ -371,19 +465,24 @@ function renderTarget(item, { reveal = false, bad = -1 } = {}) {
       reveal && item.emoji ? h('div', { class: 'target-emoji' }, item.emoji) : null,
       h('div', { class: 'target-syl' }, item.suku.map((s, i) => [
         i ? h('span', { class: 'dot' }, '·') : null,
-        h('button', { class: 'syl' + (i === bad ? ' bad' : ''), title: 'Ketuk untuk mendengar', onclick: () => { stopListening(); speak(s, { rate: 0.7 }); } }, s),
+        h('button', { class: 'syl' + (i === bad ? ' bad' : ''), title: 'Ketuk untuk mendengar', onclick: () => { stopListening(); playSyl(s, 0.78); } }, s),
       ])),
       reveal ? h('div', { class: 'target-word' }, item.text) : null);
   }
   return h('div', { class: 'target-kalimat' }, item.suku.map((wd, i) => h('span', { class: 'kw' + (i === bad ? ' bad' : '') }, wd)));
 }
 
-function setMicUI(on) {
-  document.body.classList.toggle('is-listening', !!on);
+// state: 'off' | 'starting' | 'listening'
+function setMicUI(micState) {
+  const mode = micState === true ? 'listening' : micState === false ? 'off' : micState;
+  document.body.classList.toggle('is-listening', mode === 'listening');
   const b = L?.ui?.mic;
   if (!b || !micSupported) return;
-  b.classList.toggle('listening', on);
-  b.replaceChildren(h('span', { class: 'mic-icon' }, on ? '👂' : '🎤'), on ? 'Unyil mendengarkan...' : 'Tekan, lalu baca');
+  b.classList.toggle('starting', mode === 'starting');
+  b.classList.toggle('listening', mode === 'listening');
+  if (mode === 'starting') b.replaceChildren(h('span', { class: 'mic-icon' }, '⏳'), 'Membuka mikrofon...');
+  else if (mode === 'listening') b.replaceChildren(h('span', { class: 'mic-icon' }, '👂'), 'Bicara sekarang!');
+  else b.replaceChildren(h('span', { class: 'mic-icon' }, '🎤'), 'Tekan, lalu baca');
 }
 
 function renderLesson() {
@@ -396,7 +495,7 @@ function renderLesson() {
     ? h('button', { class: 'mic-btn', onclick: onMicTap })
     : h('button', { class: 'mic-btn self', onclick: () => correct() }, h('span', { class: 'mic-icon' }, '✔'), 'Sudah kubaca');
   const accept = micSupported
-    ? h('button', { class: 'btn small', title: 'Ketuk jika adek sudah membacanya dengan benar', onclick: () => { stopListening(); correct(); } }, '✔ Sudah kubaca')
+    ? h('button', { class: 'btn btn-done small', title: 'Ketuk jika adek sudah membacanya dengan benar', onclick: () => { stopListening(); correct(); } }, '✔ Sudah kubaca')
     : null;
 
   L.ui = { bubble, target, heard, mic, accept };
@@ -411,21 +510,46 @@ function renderLesson() {
     heard,
     h('div', { class: 'row center' }, mic),
     h('div', { class: 'row center' },
-      h('button', { class: 'btn small', onclick: () => { stopListening(); speak(modelReading(item), { rate: 0.7 }); } }, '🔊 Dengar contoh'),
+      h('button', { class: 'btn small', onclick: () => { stopListening(); playModel(item); } }, '🔊 Dengar contoh'),
       accept,
       h('button', { class: 'btn small', onclick: () => { stopListening(); next(); } }, 'Lewati ➜')),
     h('div', { class: 'stage-strip' },
       h('span', { class: 'hint-text' }, 'Suku kata huruf ini (ketuk untuk mendengar):'),
-      h('div', { class: 'row center' }, L.stage.suku.map((s) => h('button', { class: 'mini-syl', style: `--c:${L.stage.color}`, onclick: () => { stopListening(); speak(s, { rate: 0.7 }); } }, s)))));
-  setMicUI(false);
-  micNotice() && $('#lessonBody').append(micNotice());
+      h('div', { class: 'row center' }, L.stage.suku.map((s) => h('button', { class: 'mini-syl', style: `--c:${L.stage.color}`, onclick: () => { stopListening(); playSyl(s, 0.8); } }, s)))));
+  setMicUI('off');
+  const notice = micNotice();
+  if (notice) $('#lessonBody').append(notice);
+}
+
+/** Menggabungkan event.results dari SpeechRecognition (aman terhadap duplikat kumulatif Android). */
+function extractCandidates(e, finalMap, allSeen) {
+  let interim = '';
+  const start = typeof e.resultIndex === 'number' ? e.resultIndex : 0;
+  for (let i = start; i < e.results.length; i++) {
+    const r = e.results[i];
+    if (!r || !r.length) continue;
+    const top = (r[0].transcript || '').trim();
+    if (r.isFinal) {
+      if (top) finalMap.set(i, top);
+    } else if (top) {
+      interim += (interim ? ' ' : '') + top;
+    }
+    for (let k = 0; k < r.length; k++) {
+      const alt = (r[k].transcript || '').trim();
+      if (alt) allSeen.add(alt);
+    }
+  }
+  const finalJoined = [...finalMap.keys()].sort((a, b) => a - b).map((k) => finalMap.get(k)).join(' ').trim();
+  const display = [finalJoined, interim].filter(Boolean).join(' ').trim();
+  if (display) allSeen.add(display);
+  return display;
 }
 
 function onMicTap() {
   if (!L || L.busy || !micSupported) return;
   if (recog) {
-    // Cegah klik berulang/spam dalam < 800ms langsung memutus rekaman yang baru mulai
-    if (Date.now() - recogStartAt < 800) return;
+    // Cegah klik berulang dalam < 1.2 detik langsung memutus rekaman yang baru mulai
+    if (Date.now() - recogStartAt < 1200) return;
     try { recog.stop(); } catch { /* abaikan */ }
     return;
   }
@@ -433,65 +557,58 @@ function onMicTap() {
   stopListening();
   stopReading();
   if (wasSpeaking) {
-    // Beri jeda singkat agar audio TTS Android benar-benar berhenti sebelum membuka mikrofon
     const tok = listenToken;
-    L.ui.heard.textContent = '🎤 Menyiapkan mikrofon...';
+    setMicUI('starting');
+    L.ui.heard.textContent = '⏳ Membuka mikrofon...';
     listenTimer = setTimeout(() => {
       if (tok === listenToken && L && !L.busy && state.screen === 'lesson') startListening({ auto: false });
-    }, 300);
+    }, 120);
   } else {
+    // Langsung di dalam event tap agar user gesture di HP tetap terjaga!
     startListening({ auto: false });
   }
 }
 
-function startListening({ auto = false, retry = 0, seen = null } = {}) {
+function startListening({ auto = false } = {}) {
   if (!L || recog || L.busy || !micSupported) return;
   if (typeof bgm !== 'undefined') bgm.setMicPause(true);
   const tok = listenToken;
-  const allSeen = seen || new Set();
+  const allSeen = new Set();
+  const finalMap = new Map();
+  let lastDisplay = '';
   const rec = new SR();
   rec.lang = 'id-ID';
   rec.interimResults = true;
   rec.maxAlternatives = 5;
-  rec.continuous = false;
+  // Satu sesi kontinu (tanpa tutup-buka ulang!) supaya ucapan pertama langsung tertangkap utuh
+  rec.continuous = true;
   let err = null;
   let timer = null;
   let wonEarly = false;
 
   rec.onaudiostart = () => {
     if (tok !== listenToken || !L?.ui) return;
+    setMicUI('listening');
     L.ui.heard.classList.add('active');
-    if (!allSeen.size) L.ui.heard.textContent = retry ? '🎤 Masih mendengarkan... baca lebih keras ya!' : '🎤 Mikrofon aktif — ayo baca yang keras!';
+    if (!lastDisplay) L.ui.heard.textContent = '👂 Silakan baca sekarang — cukup sekali yang jelas!';
   };
   const onSound = () => {
-    if (tok !== listenToken || !L?.ui || allSeen.size) return;
+    if (tok !== listenToken || !L?.ui || lastDisplay) return;
     L.ui.heard.classList.add('active');
-    L.ui.heard.textContent = '🔊 Suara masuk! Teruskan...';
+    L.ui.heard.textContent = '🔊 Suara terdeteksi! Teruskan...';
   };
   rec.onsoundstart = onSound;
   rec.onspeechstart = onSound;
 
   rec.onresult = (e) => {
     if (tok !== listenToken || !L || wonEarly) return;
-    let latest = '';
-    const results = [...e.results];
-    const maxAlt = Math.max(1, ...results.map((r) => r.length));
-    for (let k = 0; k < maxAlt; k++) {
-      const joined = results.map((r) => (r[k] || r[0]).transcript).join(' ').trim();
-      if (joined) {
-        allSeen.add(joined);
-        if (k === 0) latest = joined;
+    const latest = extractCandidates(e, finalMap, allSeen);
+    if (latest) {
+      lastDisplay = latest;
+      if (L?.ui) {
+        L.ui.heard.classList.add('active');
+        L.ui.heard.textContent = `👂 "${latest}"`;
       }
-    }
-    for (const r of results) {
-      for (let k = 0; k < r.length; k++) {
-        const t = r[k].transcript.trim();
-        if (t) allSeen.add(t);
-      }
-    }
-    if (latest && L?.ui) {
-      L.ui.heard.classList.add('active');
-      L.ui.heard.textContent = `👂 "${latest}"`;
     }
     if (allSeen.size && judge(L.item, [...allSeen])) {
       wonEarly = true;
@@ -508,80 +625,59 @@ function startListening({ auto = false, retry = 0, seen = null } = {}) {
     clearTimeout(timer);
     if (recog === rec) recog = null;
     if (wonEarly || tok !== listenToken || !L) return;
+    if (typeof bgm !== 'undefined') bgm.setMicPause(false);
+    setMicUI('off');
     if (L.ui) L.ui.heard.classList.remove('active');
-    if (err === 'aborted') {
-      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
-      setMicUI(false);
-      return;
-    }
+    if (err === 'aborted') return;
     if (err === 'not-allowed' || err === 'service-not-allowed') {
-      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
-      setMicUI(false);
       if (auto) {
-        L.ui.heard.textContent = '👆 Ketuk tombol mikrofon di bawah, lalu baca ya!';
+        L.ui.heard.textContent = '👆 Ketuk "Tekan, lalu baca" untuk menyalakan mikrofon.';
       } else {
         coach('Unyil belum diizinkan memakai mikrofon. Minta bantuan orang tua mengizinkan mikrofon di browser, ya.');
       }
       return;
     }
     if (err === 'audio-capture') {
-      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
-      setMicUI(false);
-      coach('Mikrofon HP tidak terdeteksi atau sedang dipakai aplikasi lain. Coba tutup aplikasi lain lalu tekan mikrofon lagi, ya.');
+      coach('Mikrofon HP tidak terdeteksi atau sedang dipakai aplikasi lain. Coba tutup aplikasi lain lalu coba lagi, ya.');
       return;
     }
     if (err === 'language-not-supported') {
-      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
-      setMicUI(false);
-      coach('Pengenal suara Bahasa Indonesia belum aktif di HP ini. Kamu bisa pakai tombol "Sudah kubaca" di bawah, ya.');
+      coach('Pengenal suara Bahasa Indonesia belum aktif di HP ini. Pakai tombol "Sudah kubaca" di bawah, ya.');
       return;
     }
     if (err === 'network') {
-      if (typeof bgm !== 'undefined') bgm.setMicPause(false);
-      setMicUI(false);
       coach('Pendengaran Unyil butuh internet. Periksa koneksi internet, lalu coba lagi, ya.');
       return;
     }
-    // Android Chrome sering memutus otomatis setelah 1-2 detik diam: ulangi diam-diam hingga 2 kali
-    if ((err === 'no-speech' || (!err && allSeen.size === 0)) && retry < 2) {
-      L.ui.heard.classList.add('active');
-      L.ui.heard.textContent = '🎤 Masih mendengarkan... baca lebih dekat ke mikrofon ya!';
-      retryTimer = setTimeout(() => {
-        if (tok === listenToken && L && !L.busy && state.screen === 'lesson') {
-          startListening({ auto, retry: retry + 1, seen: allSeen });
-        }
-      }, 250);
-      return;
-    }
-    if (typeof bgm !== 'undefined') bgm.setMicPause(false);
-    setMicUI(false);
-    handleHeard([...allSeen]);
+    const ordered = lastDisplay ? [lastDisplay, ...[...allSeen].filter((x) => x !== lastDisplay)] : [...allSeen];
+    handleHeard(ordered);
   };
 
   recog = rec;
   recogStartAt = Date.now();
   try {
+    setMicUI('starting');
+    if (L?.ui) L.ui.heard.textContent = '⏳ Membuka mikrofon...';
     rec.start();
-    setMicUI(true);
-    if (!retry && L?.ui) L.ui.heard.textContent = '🎤 Menyiapkan mikrofon...';
-    timer = setTimeout(() => { try { rec.stop(); } catch { /* abaikan */ } }, 7500);
+    timer = setTimeout(() => { try { rec.stop(); } catch { /* abaikan */ } }, 12_000);
   } catch {
     recog = null;
     if (typeof bgm !== 'undefined') bgm.setMicPause(false);
-    setMicUI(false);
-    if (auto && L?.ui) L.ui.heard.textContent = '👆 Ketuk tombol mikrofon di bawah, lalu baca ya!';
+    setMicUI('off');
+    if (L?.ui) L.ui.heard.textContent = '👆 Ketuk "Tekan, lalu baca", lalu ucapkan sekali ya.';
   }
 }
 
 async function handleHeard(alts) {
   const item = L.item;
   const heard = (alts[0] || '').trim();
-  L.ui.heard.textContent = heard ? `👂 Unyil mendengar: "${heard}"` : '';
   if (heard && judge(item, alts)) return correct();
   if (!heard) {
-    coach('Unyil belum mendengar suaramu. Tekan tombol mikrofon, lalu baca pelan dan keras dekat HP ya — atau ketuk "Sudah kubaca".');
+    // Jangan mengunci mikrofon dengan suara panjang saat belum terdengar — langsung siap dicoba lagi!
+    L.ui.heard.textContent = '🎤 Belum ada suara yang masuk. Tunggu tombol HIJAU "Bicara sekarang!", lalu baca — atau ketuk "Sudah kubaca".';
     return;
   }
+  L.ui.heard.textContent = `👂 Unyil mendengar: "${heard}"`;
 
   L.attempts++;
   sfx.wrong();
@@ -594,25 +690,35 @@ async function handleHeard(alts) {
     if (willRetry) L.items.push({ ...item, retry: true });
     L.busy = true;
     if (item.type === 'kata') L.ui.target.replaceChildren(renderTarget(item, { reveal: true }));
-    coach(`Tidak apa-apa, yang ini memang agak sulit. Dengarkan Unyil, ya: ${modelReading(item)}. ${willRetry ? 'Nanti kita coba lagi.' : 'Kita lanjut dulu, ya.'}`,
-      { then: () => setTimeout(next, 500) });
+    coach(
+      `Tidak apa-apa, yang ini agak sulit. Dengarkan Unyil: ${modelReading(item)}. ${willRetry ? 'Nanti kita coba lagi.' : 'Kita lanjut dulu, ya.'}`,
+      {
+        sayText: `Tidak apa-apa, yang ini agak sulit. Dengarkan Unyil: ${modelReadingSay(item)}. ${willRetry ? 'Nanti kita coba lagi.' : 'Kita lanjut dulu, ya.'}`,
+        then: () => setTimeout(next, 500),
+      },
+    );
     return;
   }
 
-  let text = localFeedback(item, heard);
-  if (state.ai) {
+  const fb = feedbackPair(item, heard);
+  let text = fb.display;
+  let sayText = fb.say;
+  let clipKey = null;
+  if (item.type === 'suku' && typeof myVoice !== 'undefined' && myVoice.has(`syl:${item.text}`)) {
+    clipKey = `syl:${item.text}`;
+  } else if (state.ai) {
     L.busy = true;
     L.ui.bubble.textContent = '🤔 Unyil sedang memikirkan cara membantumu...';
     try {
       const d = await api('reading-feedback', { target: item.text, suku: item.suku, heard, jenis: item.type, percobaan: L.attempts });
-      if (d.teks) text = d.teks;
+      if (d.teks) { text = d.teks; sayText = d.teks; }
     } catch (e) {
       console.warn('Tanggapan AI gagal, memakai tanggapan bawaan:', e.message);
     }
     if (!L || L.item !== item || state.screen !== 'lesson') return;
     L.busy = false;
   }
-  coach(text, { listenAfter: true });
+  coach(text, { sayText, clipKey, listenAfter: true });
 }
 
 function correct() {
@@ -632,7 +738,13 @@ function correct() {
   const praise = L.attempts === 0
     ? pick(PRAISE)
     : pick(['Nah, begitu! Kamu berhasil!', 'Yeay, sekarang sudah benar!', 'Hebat, kamu tidak menyerah!']);
-  coach(item.type === 'kalimat' ? `${praise} ${item.text}.` : `${praise} ${item.text}!`, { then: () => setTimeout(next, 400) });
+  const clipKey = L.attempts === 0 && typeof myVoice !== 'undefined' && myVoice.has('phr:hebat')
+    ? 'phr:hebat'
+    : (typeof myVoice !== 'undefined' && myVoice.has('phr:pintar') ? 'phr:pintar' : null);
+  coach(
+    item.type === 'kalimat' ? `${praise} ${item.text}.` : `${praise} ${item.text}!`,
+    { sayText: item.type === 'kalimat' ? `${praise} ${item.text}.` : `${praise} ${item.type === 'suku' ? saySyl(item.text) : item.text}!`, clipKey, then: () => setTimeout(next, 350) },
+  );
 }
 
 function next() {
@@ -665,6 +777,6 @@ function finishLesson() {
       h('button', { class: 'btn', onclick: () => startLesson(idx) }, '🔁 Ulangi'),
       h('button', { class: 'btn', onclick: () => go('tahap') }, '🗺️ Peta'),
       nextStage ? h('button', { class: 'btn btn-primary', onclick: () => startLesson(idx + 1) }, `Lanjut huruf ${nextStage.huruf} ➜`) : null)));
-  speak(`Hore! Kamu sudah menyelesaikan huruf ${L.stage.huruf}. ${nextStage ? `Berikutnya kita belajar huruf ${nextStage.huruf}.` : 'Kamu sudah menyelesaikan semua huruf. Luar biasa!'}`);
+  speak(`Hore! Kamu sudah menyelesaikan huruf ${sayLetter(L.stage.huruf)}. ${nextStage ? `Berikutnya kita belajar huruf ${sayLetter(nextStage.huruf)}.` : 'Kamu sudah menyelesaikan semua huruf. Luar biasa!'}`);
   L = null;
 }

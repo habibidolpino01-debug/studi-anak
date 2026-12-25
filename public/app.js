@@ -53,15 +53,16 @@ const state = {
   stars: store.get('bintang', 0),
   autoMic: store.get('autoMic', true),
   unlockAll: store.get('bukaSemua', false),
+  useMyVoice: store.get('pakaiSuaraku', true),
   screen: 'home',
   ai: false,
   model: null,
 };
 
 const VOICE_STYLES = {
-  unyil: { label: 'Unyil Ceria', emoji: '🧢', pitch: 1.55, rateMul: 1.06 },
-  lucu: { label: 'Super Imut', emoji: '🐿️', pitch: 1.85, rateMul: 1.12 },
-  kakak: { label: 'Kakak Ramah', emoji: '😊', pitch: 1.2, rateMul: 0.98 },
+  unyil: { label: 'Unyil Ceria', emoji: '🧢', pitch: 1.18, rateMul: 1.0 },
+  lucu: { label: 'Super Imut', emoji: '🐿️', pitch: 1.32, rateMul: 1.04 },
+  kakak: { label: 'Kakak Ramah', emoji: '😊', pitch: 1.06, rateMul: 0.96 },
   normal: { label: 'Normal', emoji: '🎙️', pitch: 1.0, rateMul: 0.95 },
 };
 if (!VOICE_STYLES[state.voiceStyle]) state.voiceStyle = 'unyil';
@@ -433,14 +434,39 @@ const bgm = (() => {
     btn.title = on ? 'Matikan musik latar' : 'Nyalakan musik ceria anak';
   }
 
-  function start() {
-    if (!state.music || !state.sound || !ensureAudio()) { updateBtn(); return; }
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  function resumeAudio() {
+    if (!audioCtx || audioCtx.state !== 'suspended') return;
+    audioCtx.resume().catch(() => {});
+  }
+
+  function suspendAudio() {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    audioCtx.suspend().catch(() => {});
+  }
+
+  function syncLoop() {
+    const shouldRun = state.music && state.sound && !micPaused && !hidden;
+    if (!shouldRun) {
+      if (timer) { clearInterval(timer); timer = null; }
+      applyGain();
+      // Lepas fokus audio MEDIA di Android saat mikrofon aktif supaya pendengaran maksimal
+      if (micPaused || hidden) suspendAudio();
+      updateBtn();
+      return;
+    }
+    if (!ensureAudio()) { updateBtn(); return; }
+    resumeAudio();
     applyGain();
-    if (timer) clearInterval(timer);
-    const s = SONGS[state.song] || SONGS.ceria;
-    timer = setInterval(tick, s.stepMs);
+    if (!timer) {
+      const s = SONGS[state.song] || SONGS.ceria;
+      timer = setInterval(tick, s.stepMs);
+    }
     updateBtn();
+  }
+
+  function start() {
+    if (timer) { clearInterval(timer); timer = null; }
+    syncLoop();
   }
 
   function stop() {
@@ -460,20 +486,33 @@ const bgm = (() => {
       else { stop(); toast('🔇 Musik latar dimatikan.'); }
     },
     setDuck(on) { ducked = !!on; applyGain(); },
-    setMicPause(on) { micPaused = !!on; applyGain(); updateBtn(); },
-    setHidden(on) { hidden = !!on; applyGain(); updateBtn(); },
+    setMicPause(on) { micPaused = !!on; syncLoop(); },
+    setHidden(on) { hidden = !!on; syncLoop(); },
     unlock() {
-      if (state.music && state.sound) {
-        ensureAudio();
-        if (audioCtx?.state === 'suspended') audioCtx.resume().catch(() => {});
-        if (!timer) start();
-      }
-      updateBtn();
+      if (state.music && state.sound) syncLoop();
+      else updateBtn();
     },
     updateBtn,
   };
 })();
 document.addEventListener('visibilitychange', () => bgm.setHidden(document.hidden));
+
+/* ---------- Ejaan fonetik khusus untuk suara TTS Bahasa Indonesia ----------
+   Tampilan di layar tetap bersih (misal "C bertemu e, dibaca ce"),
+   tetapi teks yang dikirim ke mesin suara memakai ejaan agar tidak salah baca
+   seperti huruf C → "si"/"ka" atau "ce" → "ci". */
+const SPEAK_LETTER = {
+  a: 'a', b: 'bé', c: 'cé', d: 'dé', e: 'é', f: 'èf', g: 'gé', h: 'ha', i: 'i', j: 'jé', k: 'ka', l: 'èl', m: 'èm',
+  n: 'èn', o: 'o', p: 'pé', q: 'ki', r: 'èr', s: 'ès', t: 'té', u: 'u', v: 'vé', w: 'wé', x: 'èks', y: 'yé', z: 'zèt',
+};
+const sayLetter = (ch) => SPEAK_LETTER[String(ch || '').toLowerCase()] || ch;
+function saySyl(s) {
+  const k = String(s || '').toLowerCase();
+  if (k.length === 1) return sayLetter(k);
+  // Ubah vokal akhir "e" menjadi "é" agar mesin suara membaca /e/ jelas (bukan "i" / pepet kabur)
+  if (k.length === 2 && k[1] === 'e') return k[0] + 'é';
+  return k;
+}
 
 /* ---------- Suara (Text-to-Speech bawaan browser, gratis) ---------- */
 const canSpeak = 'speechSynthesis' in window;
@@ -491,9 +530,18 @@ function voiceScore(v) {
 
 function getIdVoices() {
   if (!canSpeak) return [];
+  // Android Chrome kadang memakai underscore ("id_ID") bukan tanda hubung ("id-ID")
   return speechSynthesis.getVoices()
-    .filter((v) => /^id\b/i.test(v.lang) || /indones/i.test(v.name))
+    .filter((v) => /^id(?:[-_]|$)/i.test(String(v.lang || '')) || /indones|bahasa\s*id/i.test(v.name || ''))
     .sort((a, b) => voiceScore(b) - voiceScore(a));
+}
+
+function hasIdVoice() {
+  return getIdVoices().length > 0;
+}
+
+function voicesLoaded() {
+  return canSpeak && speechSynthesis.getVoices().length > 0;
 }
 
 function pickVoice() {
@@ -506,15 +554,16 @@ let speakSeq = 0;
 function speak(text, { rate = 0.85, onend, style, voiceName, force = false } = {}) {
   if ((!state.sound && !force) || !canSpeak || !text) { if (onend) setTimeout(onend, 0); return; }
   speechSynthesis.cancel();
+  if (!idVoice) pickVoice(); // coba lagi jika daftar suara HP baru selesai dimuat
   const seq = ++speakSeq;
   const st = VOICE_STYLES[style || state.voiceStyle] || VOICE_STYLES.unyil;
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'id-ID';
   const chosen = voiceName !== undefined
     ? (voiceName ? getIdVoices().find((v) => v.name === voiceName) : getIdVoices()[0])
     : idVoice;
+  u.lang = chosen?.lang ? String(chosen.lang).replace('_', '-') : 'id-ID';
   if (chosen) u.voice = chosen;
-  u.rate = Math.min(1.5, Math.max(0.55, rate * st.rateMul));
+  u.rate = Math.min(1.4, Math.max(0.55, rate * st.rateMul));
   u.pitch = st.pitch;
   let done = false;
   const fin = () => {
@@ -628,7 +677,7 @@ const inited = new Set();
 const screenHooks = {}; // dipanggil saat layar dibuka (diisi oleh tahap.js)
 const leaveHooks = [];  // dipanggil saat pindah layar
 
-const PARENT_SCREEN = { lesson: 'tahap', tahap: 'home', read: 'home', math: 'home' };
+const PARENT_SCREEN = { lesson: 'tahap', tahap: 'home', studio: 'home', read: 'home', math: 'home' };
 
 function go(screen, { fromPop = false } = {}) {
   const prev = state.screen;
@@ -685,7 +734,10 @@ panels.huruf = (el) => {
   let locked = false;
 
   function showLetter([L, word, emoji], silent) {
-    const say = () => speak(`${L}. ${L} untuk ${word}`);
+    const say = () => {
+      if (typeof myVoice !== 'undefined' && myVoice.playRaw(`let:${L.toLowerCase()}`)) return;
+      speak(`${sayLetter(L)}. ${sayLetter(L)} untuk ${word}`);
+    };
     display.replaceChildren(
       h('div', { class: 'big-letter' }, L, h('span', { class: 'lower' }, L.toLowerCase())),
       h('div', { class: 'letter-info' },
@@ -701,7 +753,7 @@ panels.huruf = (el) => {
     game.classList.remove('hidden');
     const target = pick(ALPHABET);
     const options = shuffle([target, ...shuffle(ALPHABET.filter((a) => a !== target)).slice(0, 3)]);
-    const ask = () => speak(`Mana huruf ${target[0]}?`);
+    const ask = () => speak(`Mana huruf ${sayLetter(target[0])}?`);
     game.replaceChildren(
       h('p', { class: 'game-title' }, '👂 Dengarkan, lalu pilih hurufnya!'),
       h('button', { class: 'btn', onclick: ask }, '🔊 Ulangi'),
@@ -714,7 +766,7 @@ panels.huruf = (el) => {
             locked = true;
             b.classList.add('correct');
             addStar();
-            speak(`${pick(PRAISE)} Itu huruf ${o[0]}, ${o[0]} untuk ${o[1]}.`);
+            speak(`${pick(PRAISE)} Itu huruf ${sayLetter(o[0])}, ${sayLetter(o[0])} untuk ${o[1]}.`);
             setTimeout(startGame, 2600);
           } else {
             b.classList.add('wrong');
@@ -786,7 +838,10 @@ panels.suku = (el) => {
     render();
   }
 
-  const listen = () => speak(word.suku.join('... ') + '... ' + word.kata, { rate: 0.7 });
+  const listen = () => {
+    if (typeof myVoice !== 'undefined' && myVoice.playSeq(word.suku.map((s) => `syl:${s}`))) return;
+    speak(word.suku.map(saySyl).join('... ') + '... ' + word.kata, { rate: 0.78 });
+  };
   const resetBuilt = () => { built = []; used = new Set(); render(); };
 
   function render() {
@@ -812,7 +867,9 @@ panels.suku = (el) => {
     if (solved || used.has(i)) return;
     used.add(i);
     built.push(word.suku[i]);
-    speak(word.suku[i], { rate: 0.75 });
+    if (typeof myVoice === 'undefined' || !myVoice.playRaw(`syl:${word.suku[i]}`)) {
+      speak(saySyl(word.suku[i]), { rate: 0.78 });
+    }
     if (built.length < word.suku.length) return render();
     if (built.join('') === word.suku.join('')) {
       solved = true;
@@ -1384,11 +1441,15 @@ function renderSettings(box, first) {
     h('label', { class: 'field' }, h('span', {}, 'Nama anak'), name),
     h('div', { class: 'field' }, h('span', {}, 'Usia / tingkat belajar'), h('div', { class: 'level-grid' }, levelBtns)),
     h('div', { class: 'field' },
-      h('span', {}, '🧢 Gaya suara Unyil (ketuk untuk coba)'),
+      h('span', {}, '🧢 Gaya suara Unyil (nada dijaga agar bunyi huruf tetap jelas)'),
       h('div', { class: 'voice-grid' }, styleBtns)),
     voiceWrap,
     h('div', { class: 'row' },
-      h('button', { class: 'btn small', onclick: testVoice }, '🔊 Tes Suara Unyil')),
+      h('button', { class: 'btn small', onclick: testVoice }, '🔊 Tes Suara Unyil'),
+      h('button', {
+        class: 'btn btn-ai small',
+        onclick: () => { save(); go('studio'); },
+      }, '🎙️ Rekam Suara Sendiri (Gratis)')),
     h('label', { class: 'field check' }, sound, h('span', {}, '🔊 Suara pembaca (teks dibacakan)')),
     h('label', { class: 'field check' }, musicCheck, h('span', {}, '🎶 Musik latar ceria anak-anak')),
     h('label', { class: 'field' }, h('span', {}, '🎼 Pilih lagu latar'), songSelect),
